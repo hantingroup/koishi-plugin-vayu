@@ -16,7 +16,7 @@ export interface Config {
 
 export const Config: Schema<Config> = Schema.intersect([
   Schema.object({
-    dataUrl: Schema.string().role('link').description('题库 URL。').default('https://raw.githubusercontent.com/HanTingQuan/HTDictionary/refs/heads/main/vayu.csv'),
+    dataUrl: Schema.string().role('link').description('题库地址。').default('https://raw.githubusercontent.com/hantingroup/data/refs/heads/main/vayu.csv'),
     interval: Schema.number().default(3 * Time.second).role('ms').description('间隔时间。'),
     maxChunks: Schema.number().default(5).description('最大分句数。'),
   }),
