@@ -61,8 +61,6 @@ export async function apply(ctx: Context, config: Config) {
       if (!session)
         return
 
-      session.channelId && disposes.get(session.channelId)?.()
-
       const [vayu] = await ctx.database.select('vayu', vayuId ? { id: vayuId } : {})
         .orderBy($.random)
         .limit(1)
@@ -82,14 +80,14 @@ export async function apply(ctx: Context, config: Config) {
       const interval = (options?.interval || 0) * 1000 || config.interval
 
       if (config.prompt && session.channelId) {
-        const dispose = ctx.channel(session.channelId)
-          .on('message', async (session) => {
-            let content = session.stripped.content.trim()
-            if (content.startsWith(config.prompt)) {
-              content = content.slice(config.prompt.length).trim()
-              content && await session.execute(`vayu.answer ${vayu.id} ${content}`)
-            }
-          })
+        disposes.get(session.channelId)?.()
+        const dispose = ctx.channel(session.channelId).on('message', async (session) => {
+          let content = session.stripped.content.trim()
+          if (content.startsWith(config.prompt)) {
+            content = content.slice(config.prompt.length).trim()
+            content && await session.execute(`vayu.answer ${vayu.id} ${content}`)
+          }
+        })
         disposes.set(session.channelId, dispose)
       }
 
