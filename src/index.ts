@@ -1,13 +1,13 @@
-import type { Channel, Context, Tables } from 'koishi'
+import type { Context, Session, Tables } from 'koishi'
 import {} from '@koishijs/plugin-help'
-import { $, h, Logger, Schema, sleep, Time } from 'koishi'
+import { $, h, Schema, sleep, Time } from 'koishi'
 import {} from 'koishi-plugin-jieba'
 import { mergeChunks } from './algorithm'
 
 export const name = 'vayu'
-const logger = new Logger(name)
 
 export interface Config {
+  prompt: string
   dataUrl: string
   interval: number
   maxChunks: number
@@ -16,6 +16,7 @@ export interface Config {
 
 export const Config: Schema<Config> = Schema.intersect([
   Schema.object({
+    prompt: Schema.string().description('答案提示词。').default('%'),
     dataUrl: Schema.string().role('link').description('题库地址。').default('https://raw.githubusercontent.com/hantingroup/data/refs/heads/main/vayu.csv'),
     interval: Schema.number().default(3 * Time.second).role('ms').description('间隔时间。'),
     maxChunks: Schema.number().default(5).description('最大分句数。'),
@@ -50,7 +51,7 @@ export async function apply(ctx: Context, config: Config) {
     desc: 'string',
   }, { primary: 'id' })
 
-  const streaming = new Map<Channel['id'], number>()
+  const disposes = new Map<NonNullable<Session['channelId']>, () => void>()
 
   ctx.command('vayu [id:number]', '从随蓝题库中出题')
     .option('interval', '-i <interval:number> 间隔时间（秒）')
@@ -59,6 +60,8 @@ export async function apply(ctx: Context, config: Config) {
     .action(async ({ options, session }, vayuId?: number) => {
       if (!session)
         return
+
+      session.channelId && disposes.get(session.channelId)?.()
 
       const [vayu] = await ctx.database.select('vayu', vayuId ? { id: vayuId } : {})
         .orderBy($.random)
@@ -77,6 +80,18 @@ export async function apply(ctx: Context, config: Config) {
 
       const chunks = mergeChunks(words, config.maxChunks, options?.bias ?? config.punctBias)
       const interval = (options?.interval || 0) * 1000 || config.interval
+
+      if (config.prompt && session.channelId) {
+        const dispose = ctx.channel(session.channelId)
+          .on('message', async (session) => {
+            let content = session.stripped.content.trim()
+            if (content.startsWith(config.prompt)) {
+              content = content.slice(config.prompt.length).trim()
+              content && await session.execute(`vayu.answer ${vayu.id} ${content}`)
+            }
+          })
+        disposes.set(session.channelId, dispose)
+      }
 
       await session.send(h(
         'stream',
@@ -103,16 +118,13 @@ export async function apply(ctx: Context, config: Config) {
       const correctAnswer = vayu.answer.split('/')
       if (!correctAnswer.includes(answer))
         return void await session.send('❌️回答错误！')
-      const vayuId = streaming.get(session.channelId!)
-      if (vayuId === id)
-        streaming.delete(session.channelId!)
       await session.send('✅️回答正确！')
       await session.execute('vayu')
     })
 
   const stats = await ctx.database.stats()
   if (!stats.tables.vayu?.count) {
-    logger.info('随蓝题库为空，下载中...')
+    ctx.logger.info('随蓝题库为空，下载中...')
     const parser = (await import('csv-parse')).parse({ columns: true })
     const buffer: Tables['vayu'][] = []
     parser.on('readable', () => {
@@ -125,7 +137,7 @@ export async function apply(ctx: Context, config: Config) {
     parser.write(await ctx.http.get(config.dataUrl))
     parser.end(() => {
       ctx.database.upsert('vayu', buffer)
-      logger.info(`随蓝题库下载完成，共 ${buffer.length} 条记录。`)
+      ctx.logger.info(`随蓝题库下载完成，共 ${buffer.length} 条记录。`)
     })
   }
 }
