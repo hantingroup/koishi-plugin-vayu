@@ -65,7 +65,7 @@ export async function apply(ctx: Context, config: Config) {
         .limit(1)
         .execute()
       if (!vayu)
-        return await session.send('未找到符合条件的随蓝！')
+        return void await session.send('未找到符合条件的随蓝！')
 
       if (options?.answer)
         return h.text(`${vayu.source}#${vayu.id}${vayu.vayu}\n${vayu.answer}\n${vayu.desc}`)
@@ -99,10 +99,10 @@ export async function apply(ctx: Context, config: Config) {
         return
       const [vayu] = await ctx.database.get('vayu', { id })
       if (!vayu)
-        return await session.send('未找到符合条件的随蓝！')
+        return void await session.send('未找到符合条件的随蓝！')
       const correctAnswer = vayu.answer.split('/')
       if (!correctAnswer.includes(answer))
-        return await session.send('❌️回答错误！')
+        return void await session.send('❌️回答错误！')
       const vayuId = streaming.get(session.channelId!)
       if (vayuId === id)
         streaming.delete(session.channelId!)
