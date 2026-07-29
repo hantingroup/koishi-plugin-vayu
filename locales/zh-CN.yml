@@ -1,0 +1,35 @@
+commands:
+  vayu:
+    description: 从随蓝词库中出题
+    options:
+      interval: 间隔时间（秒）
+      answer: 查看答案
+      bias: 标点偏好系数
+    messages:
+      not-found: 未找到符合条件的随蓝！
+      answer: |
+        {source}#${id}${vayu}
+        <p>{answer}</p>
+        <p>{desc}</p>
+      head: |
+        <stream init>
+          {source}
+          <inlinecmd text={'vayu.answer ' + id}>#{id}</inlinecmd>
+          {vayu}
+          {chunk}
+        </stream>
+      body: <stream>{chunk}</stream>
+      tail: |
+        <stream done>
+          {chunk}
+          我读完了。
+        </stream>
+  vayu.answer:
+    description: 回答随蓝题目
+    arguments:
+      id: 随蓝 ID
+      answer: 答案
+    messages:
+      not-found: 未找到符合条件的随蓝！
+      wrong: ❌️回答错误！
+      right: ✅️回答正确！

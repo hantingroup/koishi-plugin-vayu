@@ -1,7 +1,8 @@
-import type { Context, Session, Tables } from 'koishi'
+import type { Context, h, Session, Tables } from 'koishi'
 import {} from '@koishijs/plugin-help'
-import { $, h, Schema, sleep, Time } from 'koishi'
+import { $, Schema, sleep, Time } from 'koishi'
 import {} from 'koishi-plugin-jieba'
+import zhCN from '../locales/zh-CN.yml'
 import { mergeChunks } from './algorithm'
 
 export const name = 'vayu'
@@ -27,6 +28,19 @@ export const Config: Schema<Config> = Schema.intersect([
 ])
 
 declare module 'koishi' {
+  interface Events {
+    'vayu/chunk': (
+      session: Session,
+      vayu: Tables['vayu'],
+      type: 'head' | 'body' | 'tail',
+      output: h[],
+      chunk: string,
+    ) => void
+    'vayu/answer': (session: Session, vayu: Tables['vayu'], output: h[]) => void
+    'vayu/right': (session: Session, vayu: Tables['vayu'], output: h[], answer: string) => void
+    'vayu/wrong': (session: Session, vayu: Tables['vayu'], output: h[], answer: string) => void
+  }
+
   interface Tables {
     vayu: {
       id: number
@@ -43,6 +57,8 @@ export const inject = ['database', 'jieba']
 const SPACE = /\s+/
 
 export async function apply(ctx: Context, config: Config) {
+  ctx.i18n.define('zh-CN', zhCN)
+
   ctx.model.extend('vayu', {
     id: 'unsigned',
     vayu: 'char',
@@ -51,12 +67,12 @@ export async function apply(ctx: Context, config: Config) {
     desc: 'string',
   }, { primary: 'id' })
 
-  const disposes = new Map<NonNullable<Session['channelId']>, () => void>()
+  const disposes = new Map<NonNullable<Session['cid']>, () => void>()
 
-  ctx.command('vayu [id:number]', '从随蓝题库中出题')
-    .option('interval', '-i <interval:number> 间隔时间（秒）')
-    .option('answer', '-a 查看答案')
-    .option('bias', '-b <bias:number> 标点偏好系数', { hidden: true })
+  ctx.command('vayu [id:number]')
+    .option('interval', '-i <interval:number>')
+    .option('answer', '-a')
+    .option('bias', '-b <bias:number>', { hidden: true })
     .action(async ({ options, session }, vayuId?: number) => {
       if (!session)
         return
@@ -66,10 +82,13 @@ export async function apply(ctx: Context, config: Config) {
         .limit(1)
         .execute()
       if (!vayu)
-        return void await session.send('未找到符合条件的随蓝！')
+        return session.text('.not-found')
 
-      if (options?.answer)
-        return h.text(`${vayu.source}#${vayu.id}${vayu.vayu}\n${vayu.answer}\n${vayu.desc}`)
+      if (options?.answer) {
+        const output = session.i18n('.answer', vayu)
+        ctx.emit('vayu/answer', session, vayu, output)
+        return output
+      }
 
       const description = vayu.desc.trim()
       const words = description.startsWith('1.')
@@ -79,50 +98,56 @@ export async function apply(ctx: Context, config: Config) {
       const chunks = mergeChunks(words, config.maxChunks, options?.bias ?? config.punctBias)
       const interval = (options?.interval || 0) * 1000 || config.interval
 
-      if (config.prompt && session.channelId) {
-        disposes.get(session.channelId)?.()
-        const dispose = ctx.channel(session.channelId).on('message', async (session) => {
+      if (config.prompt) {
+        disposes.get(session.cid)?.()
+        const dispose = ctx.channel(session.cid).on('message', async (session) => {
           let content = session.stripped.content.trim()
           if (content.startsWith(config.prompt)) {
             content = content.slice(config.prompt.length).trim()
             content && await session.execute(`vayu.answer ${vayu.id} ${content}`)
           }
         })
-        disposes.set(session.channelId, dispose)
+        disposes.set(session.cid, dispose)
       }
 
-      await session.send(h(
-        'stream',
-        vayu.source,
-        h('inlinecmd', { text: `vayu.answer ${vayu.id}` }, `#${vayu.id}`),
-        `${vayu.vayu}\n`,
-      ))
-
+      let type: 'head' | 'body' | 'tail' = 'head'
       for (let index = 0; index < chunks.length; index++) {
         const chunk = chunks[index]
-        await session.send(h('stream', chunk))
+        const params = Object.assign({ chunk }, vayu)
         if (index === chunks.length - 1)
-          return h('stream', { done: true }, '我读完了。')
+          type = 'tail'
+        const output = session.i18n(`.${type}`, params)
+        ctx.emit('vayu/chunk', session, vayu, type, output, chunk)
+        await session.send(output)
         await sleep(interval)
+        type = 'body'
       }
     })
-    .subcommand('.answer <id:number> <answer:string>', '回答随蓝')
-    .action(async ({ session }, id, answer) => {
+    .subcommand('.answer <id:number> <answer:string>')
+    .option('continue', '-c', { value: true })
+    .action(async ({ session, options }, id, answer) => {
       if (!session)
         return
       const [vayu] = await ctx.database.get('vayu', { id })
       if (!vayu)
-        return void await session.send('未找到符合条件的随蓝！')
-      const correctAnswer = vayu.answer.split('/')
-      if (!correctAnswer.includes(answer))
-        return void await session.send('❌️回答错误！')
-      await session.send('✅️回答正确！')
-      await session.execute('vayu')
+        return session.text('.not-found')
+      if (vayu.answer.split('/').includes(answer)) {
+        const output = session.i18n('.right')
+        ctx.emit('vayu/right', session, vayu, output, answer)
+        if (options?.continue)
+          session.execute('vayu')
+        return output
+      }
+      else {
+        const output = session.i18n('.wrong')
+        ctx.emit('vayu/wrong', session, vayu, output, answer)
+        return output
+      }
     })
 
   const stats = await ctx.database.stats()
   if (!stats.tables.vayu?.count) {
-    ctx.logger.info('随蓝题库为空，下载中...')
+    ctx.logger.info('downloading vayus...')
     const parser = (await import('csv-parse')).parse({ columns: true })
     const buffer: Tables['vayu'][] = []
     parser.on('readable', () => {
@@ -135,7 +160,7 @@ export async function apply(ctx: Context, config: Config) {
     parser.write(await ctx.http.get(config.dataUrl))
     parser.end(() => {
       ctx.database.upsert('vayu', buffer)
-      ctx.logger.info(`随蓝题库下载完成，共 ${buffer.length} 条记录。`)
+      ctx.logger.info(`downloaded ${buffer.length} vayu records`)
     })
   }
 }
