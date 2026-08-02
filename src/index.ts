@@ -2,8 +2,8 @@ import type { Context, h, Session, Tables } from 'koishi'
 import {} from '@koishijs/plugin-help'
 import { $, Schema, sleep, Time } from 'koishi'
 import {} from 'koishi-plugin-jieba'
-import zhCN from '../locales/zh-CN.yml'
 import { mergeChunks } from './algorithm'
+import zhCN from './locales/zh-CN.yml'
 
 export const name = 'vayu'
 
