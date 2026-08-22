@@ -7,11 +7,11 @@ commands:
       bias: 标点偏好系数
     messages:
       not-found: 未找到符合条件的随蓝！
-      answer: |
+      answer: |-
         {source}#${id}${vayu}
         <p>{answer}</p>
         <p>{desc}</p>
-      head: |
+      head: |-
         <stream init>
           {source}
           <inlinecmd text={'vayu.answer ' + id}>#{id}</inlinecmd>
@@ -19,7 +19,7 @@ commands:
           {chunk}
         </stream>
       body: <stream>{chunk}</stream>
-      tail: |
+      tail: |-
         <stream done>
           {chunk}
           我读完了。
