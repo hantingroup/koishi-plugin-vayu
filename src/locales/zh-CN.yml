@@ -12,7 +12,7 @@ commands:
         <p>{answer}</p>
         <p>{desc}</p>
       head: |-
-        <stream init>
+        <stream>
           {source}
           <inlinecmd text={'vayu.answer ' + id}>#{id}</inlinecmd>
           {vayu}
