@@ -14,15 +14,14 @@ commands:
       head: |-
         <stream>
           {source}
-          <inlinecmd text={'vayu.answer ' + id}>#{id}</inlinecmd>
+          <inlinecmd text={'vayu.answer ' + id + ' '}>#{id}</inlinecmd>
           {vayu}
           {chunk}
         </stream>
       body: <stream>{chunk}</stream>
       tail: |-
         <stream done>
-          {chunk}
-          我读完了。
+          {chunk}我读完了。
         </stream>
   vayu.answer:
     description: 回答随蓝题目
